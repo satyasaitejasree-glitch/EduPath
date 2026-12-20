@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduPath</title>
+<style>
+  :root { --bg:#f3f6f8; --card:#fff; --text:#14232b; --muted:#566872; --line:#d9e2e7; --accent:#0b6e72; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height:1.5; }
+  .wrap { max-width:1000px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:2rem; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:300px minmax(0,1fr); gap:20px; align-items:start; }
+  @media (max-width:780px) { .grid { grid-template-columns:minmax(0,1fr); } }
+  .panel, details { background:var(--card); border:1px solid var(--line); border-radius:10px; }
+  .panel { padding:16px; display:flex; flex-direction:column; gap:16px; }
+  label, .lbl { display:block; font-size:12px; font-weight:600; text-transform:uppercase;
+                letter-spacing:.06em; color:var(--muted); margin-bottom:6px; }
+  select, input[type=number] { width:100%; padding:8px; font:inherit; border:1px solid var(--line);
+                               border-radius:8px; background:var(--bg); color:var(--text); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); background:transparent; border-radius:999px; padding:5px 11px;
+          cursor:pointer; font:inherit; font-size:14px; color:var(--text); }
+  .chip[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px;
+              font:inherit; font-weight:600; cursor:pointer; }
+  .list { display:flex; flex-direction:column; gap:10px; }
+  summary { cursor:pointer; padding:12px 14px; font-weight:600; }
+  summary small { display:block; font-weight:400; color:var(--muted); }
+  .body { padding:0 14px 14px; display:grid; gap:10px; }
+  .body h3 { margin:0; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .body p { margin:0; }
+  .note { background:#d8eeee; color:#08494c; border-radius:6px; padding:6px 10px; font-size:14px; }
+  .empty { padding:24px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>EduPath</h1>
+  <p class="sub">Enter your level, stream, percentage and interests to see courses and careers that fit.</p>
+
+  <div class="grid">
+    <form class="panel" id="form">
+      <div>
+        <label for="level">I am currently in</label>
+        <select id="level">
+          <option>Intermediate / 12th</option>
+          <option>Degree</option>
+          <option>PG / Master's</option>
+        </select>
+      </div>
+      <div id="streamBox">
+        <label for="stream">My 12th stream</label>
+        <select id="stream">
+          <option>MPC</option><option>BiPC</option><option>Commerce</option><option>Humanities</option>
+        </select>
+      </div>
+      <div>
+        <label for="percentage">My percentage (optional)</label>
+        <input type="number" id="percentage" min="0" max="100" step="0.1" placeholder="e.g. 85">
+      </div>
+      <div>
+        <span class="lbl">My interests</span>
+        <div class="chips" id="chips"></div>
+      </div>
+      <button class="go" type="submit">Show my options</button>
+    </form>
+
+    <div>
+      <p id="count" style="color:var(--muted);margin:0 0 10px"></p>
+      <div class="list" id="list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const picked = new Set();
+const $ = id => document.getElementById(id);
+
+// Escape text before putting it into the page, so data can never inject HTML.
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// 1. Ask the backend which interest chips exist.
+fetch('/api/interests').then(r => r.json()).then(tags => {
+  tags.forEach(tag => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = tag;
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => {
+      picked.has(tag) ? picked.delete(tag) : picked.add(tag);
+      b.setAttribute('aria-pressed', picked.has(tag));
+    };
+    $('chips').appendChild(b);
+  });
+});
+
+// The stream question only matters for 12th-standard students.
+$('level').onchange = () => { $('streamBox').hidden = $('level').value !== 'Intermediate / 12th'; };
+
+// 2. Send the profile to the backend and draw what comes back.
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const is12 = $('level').value === 'Intermediate / 12th';
+  const body = {
+    level: $('level').value,
+    stream: is12 ? $('stream').value : null,
+    percentage: $('percentage').value === '' ? null : Number($('percentage').value),
+    interests: [...picked],
+  };
+  const res = await fetch('/api/recommend', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  $('count').textContent = data.count + ' pathway' + (data.count === 1 ? '' : 's') + ' found';
+  $('list').innerHTML = data.count ? data.results.map(card).join('')
+    : '<div class="empty">Nothing matched. Try removing an interest.</div>';
+};
+
+function card(r) {
+  const match = picked.size ? ` · matches ${r.matched} of ${picked.size} interests` : '';
+  return `<details>
+    <summary>${esc(r.pathway)}<small>${esc(r.course_type)} · ${esc(r.duration)}${match}</small></summary>
+    <div class="body">
+      ${r.percentage_note ? `<p class="note">${esc(r.percentage_note)}</p>` : ''}
+      <div><h3>Entrance exam</h3><p>${esc(r.entrance_exam)}</p></div>
+      <div><h3>Eligibility</h3><p>${esc(r.eligibility)}</p></div>
+      <div><h3>Career options</h3><p>${esc(r.career_options)}</p></div>
+      <div><h3>Higher studies</h3><p>${esc(r.higher_studies)}</p></div>
+    </div>
+  </details>`;
+}
+</script>
+</body>
+</html>
